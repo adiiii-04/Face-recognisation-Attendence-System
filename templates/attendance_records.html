@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Attendance Records{% endblock %}
+{% block page_heading %}Attendance Management{% endblock %}
+{% block page_subheading %}Search, filter, and inspect student attendance records{% endblock %}
+
+{% block content %}
+<div class="card-modern p-4 mb-4">
+    <form method="GET" action="{{ url_for('attendance_records_page') }}" class="row g-3 align-items-end">
+        <div class="col-md-3">
+            <label class="form-label small fw-semibold">Search Name or Enrollment</label>
+            <input type="text" name="search" value="{{ search }}" class="form-control" placeholder="e.g., Aarav or CS2026">
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold">Date</label>
+            <input type="date" name="date" value="{{ filter_date }}" class="form-control">
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold">Branch</label>
+            <select name="branch" class="form-select">
+                <option value="">All Branches</option>
+                {% for b in filters.branches %}
+                <option value="{{ b }}" {% if selected_branch == b %}selected{% endif %}>{{ b }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold">Semester</label>
+            <select name="semester" class="form-select">
+                <option value="">All Semesters</option>
+                {% for s in filters.semesters %}
+                <option value="{{ s }}" {% if selected_semester == s %}selected{% endif %}>Sem {{ s }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-1">
+            <label class="form-label small fw-semibold">Session</label>
+            <select name="session_id" class="form-select">
+                <option value="">All</option>
+                {% for sess in filters.sessions %}
+                <option value="{{ sess }}" {% if selected_session == sess %}selected{% endif %}>{{ sess }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2 d-flex gap-2">
+            <button type="submit" class="btn btn-navy flex-fill rounded-3"><i class="bi bi-funnel me-1"></i>Apply</button>
+            <a href="{{ url_for('attendance_records_page') }}" class="btn btn-outline-secondary rounded-3" title="Reset Filters"><i class="bi bi-arrow-counterclockwise"></i></a>
+        </div>
+    </form>
+</div>
+
+<div class="card-modern overflow-hidden">
+    <div class="p-4 pb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <h6 class="fw-bold mb-0">Attendance Log ({{ records | length }} records)</h6>
+            <small class="text-muted">Click any student name to view their individual attendance history</small>
+        </div>
+        <a href="{{ url_for('mark_attendance_page') }}" class="btn btn-sm btn-accent rounded-3">
+            <i class="bi bi-camera-video me-1"></i>Mark Attendance
+        </a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-modern mb-0">
+            <thead>
+                <tr>
+                    <th>Student Name</th>
+                    <th>Enrollment No.</th>
+                    <th>Branch &amp; Sem</th>
+                    <th>Date</th>
+                    <th>Time</th>
+                    <th>Session</th>
+                    <th>Status</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if records %}
+                    {% for r in records %}
+                    <tr id="attRow-{{ r.id }}">
+                        <td>
+                            <button type="button" class="btn btn-link p-0 text-decoration-none fw-semibold text-dark" onclick="FaceAttend.openStudentHistoryModal({{ r.student_id }})">
+                                {{ r.name }}
+                            </button>
+                        </td>
+                        <td><code>{{ r.enrollment_number }}</code></td>
+                        <td>{{ r.branch }} &bull; Sem {{ r.semester }}-{{ r.section }}</td>
+                        <td>{{ r.date }}</td>
+                        <td>{{ r.time }}</td>
+                        <td><span class="badge badge-soft-blue rounded-pill">{{ r.session_id }}</span></td>
+                        <td><span class="badge badge-soft-success rounded-pill px-3">{{ r.status }}</span></td>
+                        <td class="text-end text-nowrap">
+                            <button type="button" class="btn btn-sm btn-outline-info rounded-3" title="Individual History" onclick="FaceAttend.openStudentHistoryModal({{ r.student_id }})">
+                                <i class="bi bi-clock-history"></i>
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-danger rounded-3" title="Delete Record" onclick="deleteAttendanceRecord({{ r.id }})">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="8" class="text-center py-5 text-muted">No attendance records match the current filters.</td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function deleteAttendanceRecord(recordId) {
+    if (!confirm("Delete this attendance record?")) return;
+    try {
+        const res = await FaceAttend.apiFetch(`/api/attendance/${recordId}/delete`, { method: "POST" });
+        const row = document.getElementById(`attRow-${recordId}`);
+        if (row) row.remove();
+        FaceAttend.showToast(res.message, "info");
+    } catch (err) {
+        FaceAttend.showToast(err.message, "danger");
+    }
+}
+</script>
+{% endblock %}

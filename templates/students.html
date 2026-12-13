@@ -1,0 +1,309 @@
+{% extends "base.html" %}
+{% block title %}Student Management{% endblock %}
+{% block page_heading %}Student Management{% endblock %}
+{% block page_subheading %}View, update, inspect attendance history, or securely delete student biometric data{% endblock %}
+
+{% block content %}
+<div class="card-modern p-4 mb-4">
+    <form method="GET" action="{{ url_for('students_page') }}" class="row g-3 align-items-end">
+        <div class="col-md-4">
+            <label class="form-label small fw-semibold">Search Student</label>
+            <input type="text" name="search" value="{{ search }}" class="form-control" placeholder="Name, enrollment number, or email">
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold">Branch</label>
+            <select name="branch" class="form-select">
+                <option value="">All Branches</option>
+                {% for b in filters.branches %}
+                <option value="{{ b }}" {% if selected_branch == b %}selected{% endif %}>{{ b }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold">Semester</label>
+            <select name="semester" class="form-select">
+                <option value="">All Semesters</option>
+                {% for s in filters.semesters %}
+                <option value="{{ s }}" {% if selected_semester == s %}selected{% endif %}>Sem {{ s }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-4 d-flex flex-wrap gap-2 justify-content-md-end">
+            <button type="submit" class="btn btn-navy rounded-3 px-3"><i class="bi bi-search me-1"></i>Filter</button>
+            <a href="{{ url_for('students_page') }}" class="btn btn-outline-secondary rounded-3">Reset</a>
+            <a href="{{ url_for('register_student_page') }}" class="btn btn-accent rounded-3">
+                <i class="bi bi-person-plus-fill me-1"></i>Add Student
+            </a>
+        </div>
+    </form>
+</div>
+
+<div class="card-modern overflow-hidden">
+    <div class="p-4 pb-3 d-flex align-items-center justify-content-between">
+        <h6 class="fw-bold mb-0">Registered Students ({{ students | length }})</h6>
+        <span class="small text-muted"><i class="bi bi-shield-lock text-primary me-1"></i>Face images are stored privately outside static web folders</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-modern mb-0">
+            <thead>
+                <tr>
+                    <th>Student</th>
+                    <th>Enrollment No.</th>
+                    <th>Branch / Sem / Sec</th>
+                    <th>Email</th>
+                    <th>Biometric Model</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if students %}
+                    {% for stu in students %}
+                    <tr>
+                        <td>
+                            <div class="fw-semibold text-dark">{{ stu.name }}</div>
+                            {% if stu.is_demo %}
+                            <span class="badge badge-soft-warning rounded-pill">Demo Record</span>
+                            {% endif %}
+                        </td>
+                        <td><code>{{ stu.enrollment_number }}</code></td>
+                        <td>{{ stu.branch }} &bull; Sem {{ stu.semester }} &bull; Sec {{ stu.section }}</td>
+                        <td class="text-muted small">{{ stu.email or '—' }}</td>
+                        <td>
+                            {% if stu.sample_count > 0 %}
+                            <span class="badge badge-soft-success rounded-pill px-3">
+                                <i class="bi bi-check-circle me-1"></i>Trained ({{ stu.sample_count }} samples)
+                            </span>
+                            {% else %}
+                            <span class="badge badge-soft-warning rounded-pill px-3">No Face Data</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-end text-nowrap">
+                            <button type="button" class="btn btn-sm btn-outline-info rounded-3" title="View Details & Attendance History" onclick="openStudentDetails({{ stu | tojson | forceescape }})">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-3" title="Edit Student" onclick="openEditStudent({{ stu | tojson | forceescape }})">
+                                <i class="bi bi-pencil-square"></i>
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-danger rounded-3" title="Delete Student & Biometrics" onclick="confirmDeleteStudent({{ stu.id }}, {{ stu.name | tojson | forceescape }})">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="6" class="text-center py-5 text-muted">
+                            No students found matching your criteria.
+                        </td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Student Details Modal -->
+<div class="modal fade" id="studentDetailsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-0 bg-light rounded-top-4">
+                <h5 class="modal-title fw-bold"><i class="bi bi-person-lines-fill text-primary me-2"></i>Student Profile</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="studentDetailsBody"></div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-outline-primary" id="viewHistoryFromDetailsBtn">
+                    <i class="bi bi-clock-history me-1"></i>Attendance History
+                </button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Student Modal -->
+<div class="modal fade" id="editStudentModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <form id="editStudentForm">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-pencil-square text-primary me-2"></i>Update Student Info</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="editStudentId">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Student Name</label>
+                        <input type="text" id="editName" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Enrollment Number</label>
+                        <input type="text" id="editEnrollment" class="form-control text-uppercase" required>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Branch</label>
+                            <select id="editBranch" class="form-select" required>
+                                {% for b in branch_options %}
+                                <option value="{{ b }}">{{ b }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-3">
+                            <label class="form-label small fw-semibold">Semester</label>
+                            <select id="editSemester" class="form-select" required>
+                                {% for s in semester_options %}
+                                <option value="{{ s }}">{{ s }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-3">
+                            <label class="form-label small fw-semibold">Section</label>
+                            <select id="editSection" class="form-select" required>
+                                {% for sec in section_options %}
+                                <option value="{{ sec }}">{{ sec }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold">Email ID</label>
+                        <input type="email" id="editEmail" class="form-control">
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-navy px-4">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Delete Confirmation Modal -->
+<div class="modal fade" id="deleteStudentModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-0">
+                <h5 class="modal-title fw-bold text-danger"><i class="bi bi-exclamation-triangle-fill me-2"></i>Delete Student &amp; Biometric Data</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-2">Are you sure you want to permanently delete <strong id="deleteStudentName"></strong>?</p>
+                <p class="small text-muted mb-0">
+                    This will remove their profile, all attendance records, and securely purge their stored facial biometric dataset and retrain the LBPH model.
+                </p>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" id="confirmDeleteBtn" class="btn btn-danger px-4">Delete Permanently</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let activeDetailsStudentId = null;
+let pendingDeleteStudentId = null;
+
+function openStudentDetails(stu) {
+    activeDetailsStudentId = stu.id;
+    const body = document.getElementById("studentDetailsBody");
+    body.innerHTML = "";
+
+    const rows = [
+        ["Name", stu.name],
+        ["Enrollment No.", stu.enrollment_number],
+        ["Branch", stu.branch],
+        ["Semester / Section", `Semester ${stu.semester} - Section ${stu.section}`],
+        ["Email ID", stu.email || "Not provided"],
+        ["Consent Recorded", stu.consent_given ? `Yes (${stu.consent_timestamp || "Verified"})` : (stu.is_demo ? "Demo Record" : "No")],
+        ["Biometric Samples", `${stu.sample_count} images`],
+        ["Registered On", stu.created_at],
+    ];
+
+    const list = document.createElement("div");
+    list.className = "list-group list-group-flush";
+    rows.forEach(([label, val]) => {
+        const item = document.createElement("div");
+        item.className = "list-group-item d-flex justify-content-between px-0";
+        const lSpan = document.createElement("span");
+        lSpan.className = "text-muted small fw-semibold";
+        lSpan.textContent = label;
+        const vSpan = document.createElement("span");
+        vSpan.className = "fw-semibold text-dark text-end";
+        vSpan.textContent = val;
+        item.append(lSpan, vSpan);
+        list.appendChild(item);
+    });
+    body.appendChild(list);
+
+    bootstrap.Modal.getOrCreateInstance(document.getElementById("studentDetailsModal")).show();
+}
+
+document.getElementById("viewHistoryFromDetailsBtn").addEventListener("click", () => {
+    const detailsModal = bootstrap.Modal.getInstance(document.getElementById("studentDetailsModal"));
+    if (detailsModal) detailsModal.hide();
+    if (activeDetailsStudentId !== null) {
+        FaceAttend.openStudentHistoryModal(activeDetailsStudentId);
+    }
+});
+
+function openEditStudent(stu) {
+    document.getElementById("editStudentId").value = stu.id;
+    document.getElementById("editName").value = stu.name;
+    document.getElementById("editEnrollment").value = stu.enrollment_number;
+    document.getElementById("editBranch").value = stu.branch;
+    document.getElementById("editSemester").value = stu.semester;
+    document.getElementById("editSection").value = stu.section;
+    document.getElementById("editEmail").value = stu.email || "";
+    bootstrap.Modal.getOrCreateInstance(document.getElementById("editStudentModal")).show();
+}
+
+document.getElementById("editStudentForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = document.getElementById("editStudentId").value;
+    try {
+        const res = await FaceAttend.apiFetch(`/api/student/${id}/update`, {
+            method: "POST",
+            body: {
+                name: document.getElementById("editName").value.trim(),
+                enrollment_number: document.getElementById("editEnrollment").value.trim(),
+                branch: document.getElementById("editBranch").value,
+                semester: document.getElementById("editSemester").value,
+                section: document.getElementById("editSection").value,
+                email: document.getElementById("editEmail").value.trim(),
+            },
+        });
+        FaceAttend.showToast(res.message, "success");
+        setTimeout(() => window.location.reload(), 600);
+    } catch (err) {
+        FaceAttend.showToast(err.message, "danger");
+    }
+});
+
+function confirmDeleteStudent(id, name) {
+    pendingDeleteStudentId = id;
+    document.getElementById("deleteStudentName").textContent = name;
+    bootstrap.Modal.getOrCreateInstance(document.getElementById("deleteStudentModal")).show();
+}
+
+document.getElementById("confirmDeleteBtn").addEventListener("click", async () => {
+    if (!pendingDeleteStudentId) return;
+    const btn = document.getElementById("confirmDeleteBtn");
+    btn.disabled = true;
+    try {
+        const res = await FaceAttend.apiFetch(`/api/student/${pendingDeleteStudentId}/delete`, {
+            method: "POST",
+        });
+        FaceAttend.showToast(res.message, "success");
+        setTimeout(() => window.location.reload(), 650);
+    } catch (err) {
+        FaceAttend.showToast(err.message, "danger");
+        btn.disabled = false;
+    }
+});
+</script>
+{% endblock %}

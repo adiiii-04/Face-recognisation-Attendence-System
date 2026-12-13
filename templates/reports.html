@@ -1,0 +1,247 @@
+{% extends "base.html" %}
+{% block title %}Attendance Reports{% endblock %}
+{% block page_heading %}Reports &amp; Data Export{% endblock %}
+{% block page_subheading %}Generate daily, monthly, and individual attendance reports in CSV and Excel formats{% endblock %}
+
+{% block content %}
+<!-- Report Type Switcher & Filter Form -->
+<div class="card-modern p-4 mb-4">
+    <ul class="nav nav-pills mb-4 gap-2">
+        <li class="nav-item">
+            <a class="nav-link {% if report_type == 'daily' %}active{% endif %}" href="{{ url_for('reports_page', report_type='daily', date=report_date, branch=selected_branch, semester=selected_semester) }}">
+                <i class="bi bi-calendar-day me-1"></i>Daily Report
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link {% if report_type == 'monthly' %}active{% endif %}" href="{{ url_for('reports_page', report_type='monthly', month=report_month, branch=selected_branch, semester=selected_semester) }}">
+                <i class="bi bi-calendar-month me-1"></i>Monthly Report
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link {% if report_type == 'individual' %}active{% endif %}" href="{{ url_for('reports_page', report_type='individual', student_id=selected_student_id or '') }}">
+                <i class="bi bi-person-lines-fill me-1"></i>Individual Student Report
+            </a>
+        </li>
+    </ul>
+
+    <form method="GET" action="{{ url_for('reports_page') }}" class="row g-3 align-items-end">
+        <input type="hidden" name="report_type" value="{{ report_type }}">
+
+        {% if report_type == 'daily' %}
+        <div class="col-md-3">
+            <label class="form-label small fw-semibold">Report Date</label>
+            <input type="date" name="date" value="{{ report_date }}" class="form-control">
+        </div>
+        {% elif report_type == 'monthly' %}
+        <div class="col-md-3">
+            <label class="form-label small fw-semibold">Month</label>
+            <input type="month" name="month" value="{{ report_month }}" class="form-control">
+        </div>
+        {% else %}
+        <div class="col-md-4">
+            <label class="form-label small fw-semibold">Select Student</label>
+            <select name="student_id" class="form-select">
+                {% for stu in all_students %}
+                <option value="{{ stu.id }}" {% if selected_student_id == stu.id %}selected{% endif %}>
+                    {{ stu.name }} ({{ stu.enrollment_number }})
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold">From Date</label>
+            <input type="date" name="start_date" value="{{ start_date }}" class="form-control">
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold">To Date</label>
+            <input type="date" name="end_date" value="{{ end_date }}" class="form-control">
+        </div>
+        {% endif %}
+
+        {% if report_type in ['daily', 'monthly'] %}
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold">Branch</label>
+            <select name="branch" class="form-select">
+                <option value="">All Branches</option>
+                {% for b in filters.branches %}
+                <option value="{{ b }}" {% if selected_branch == b %}selected{% endif %}>{{ b }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small fw-semibold">Semester</label>
+            <select name="semester" class="form-select">
+                <option value="">All Semesters</option>
+                {% for s in filters.semesters %}
+                <option value="{{ s }}" {% if selected_semester == s %}selected{% endif %}>Sem {{ s }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
+
+        <div class="col-md d-flex flex-wrap gap-2 justify-content-md-end">
+            <button type="submit" class="btn btn-navy rounded-3 px-3">
+                <i class="bi bi-funnel-fill me-1"></i>Generate
+            </button>
+            <a href="{{ url_for('export_report', format='csv', report_type=report_type, date=report_date, month=report_month, branch=selected_branch, semester=selected_semester, student_id=selected_student_id or '', start_date=start_date, end_date=end_date) }}" class="btn btn-outline-success rounded-3">
+                <i class="bi bi-filetype-csv me-1"></i>Export CSV
+            </a>
+            <a href="{{ url_for('export_report', format='xlsx', report_type=report_type, date=report_date, month=report_month, branch=selected_branch, semester=selected_semester, student_id=selected_student_id or '', start_date=start_date, end_date=end_date) }}" class="btn btn-success rounded-3">
+                <i class="bi bi-file-earmark-excel-fill me-1"></i>Export Excel
+            </a>
+        </div>
+    </form>
+</div>
+
+{% if report_data %}
+<!-- Report Summary Cards -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="stat-card stat-success">
+            <div class="stat-label mb-1">
+                {% if report_type == 'daily' %}Total Present{% elif report_type == 'monthly' %}Total Present (Student-Days){% else %}Days Present{% endif %}
+            </div>
+            <div class="stat-value text-success">{{ report_data.present_count }}</div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="stat-card stat-danger">
+            <div class="stat-label mb-1">
+                {% if report_type == 'daily' %}Total Absent{% elif report_type == 'monthly' %}Total Absent (Student-Days){% else %}Days Absent{% endif %}
+            </div>
+            <div class="stat-value text-danger">{{ report_data.absent_count }}</div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="stat-card stat-info">
+            <div class="stat-label mb-1">Attendance Percentage</div>
+            <div class="stat-value text-primary">{{ report_data.attendance_percentage }}%</div>
+        </div>
+    </div>
+</div>
+
+<!-- Report Table -->
+<div class="card-modern overflow-hidden">
+    <div class="p-4 pb-3 d-flex flex-wrap justify-content-between align-items-center">
+        <div>
+            {% if report_type == 'daily' %}
+            <h6 class="fw-bold mb-0">Daily Attendance Report &mdash; {{ report_data.date }}</h6>
+            <small class="text-muted">Total matching students: {{ report_data.total_students }}</small>
+            {% elif report_type == 'monthly' %}
+            <h6 class="fw-bold mb-0">Monthly Attendance Report &mdash; {{ report_data.month }}</h6>
+            <small class="text-muted">Recorded class days in month: {{ report_data.working_days }} &bull; Students: {{ report_data.total_students }}</small>
+            {% else %}
+            <h6 class="fw-bold mb-0">Individual Student Report &mdash; {{ report_data.student.name }} ({{ report_data.student.enrollment_number }})</h6>
+            <small class="text-muted">{{ report_data.student.branch }} &bull; Sem {{ report_data.student.semester }}-{{ report_data.student.section }} &bull; Total class days recorded: {{ report_data.total_recorded_days }}</small>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="table-responsive">
+        {% if report_type == 'daily' %}
+        <table class="table table-modern mb-0">
+            <thead>
+                <tr>
+                    <th>Student Name</th>
+                    <th>Enrollment No.</th>
+                    <th>Branch</th>
+                    <th>Sem / Sec</th>
+                    <th>Check-In Time</th>
+                    <th>Sessions</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in report_data.rows %}
+                <tr>
+                    <td class="fw-semibold">{{ r.name }}</td>
+                    <td><code>{{ r.enrollment_number }}</code></td>
+                    <td>{{ r.branch }}</td>
+                    <td>Sem {{ r.semester }}-{{ r.section }}</td>
+                    <td>{{ r.check_in_time or '—' }}</td>
+                    <td>{{ r.sessions or '—' }}</td>
+                    <td>
+                        {% if r.status == 'Present' %}
+                        <span class="badge badge-soft-success rounded-pill px-3">Present</span>
+                        {% else %}
+                        <span class="badge badge-soft-danger rounded-pill px-3">Absent</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center py-4 text-muted">No students found.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        {% elif report_type == 'monthly' %}
+        <table class="table table-modern mb-0">
+            <thead>
+                <tr>
+                    <th>Student Name</th>
+                    <th>Enrollment No.</th>
+                    <th>Branch</th>
+                    <th>Sem / Sec</th>
+                    <th>Days Present</th>
+                    <th>Days Absent</th>
+                    <th>Working Days</th>
+                    <th>Attendance %</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in report_data.rows %}
+                <tr>
+                    <td class="fw-semibold">{{ r.name }}</td>
+                    <td><code>{{ r.enrollment_number }}</code></td>
+                    <td>{{ r.branch }}</td>
+                    <td>Sem {{ r.semester }}-{{ r.section }}</td>
+                    <td class="text-success fw-bold">{{ r.days_present }}</td>
+                    <td class="text-danger fw-semibold">{{ r.days_absent }}</td>
+                    <td>{{ r.working_days }}</td>
+                    <td>
+                        <span class="badge {% if r.attendance_percentage >= 75 %}badge-soft-success{% elif r.attendance_percentage >= 50 %}badge-soft-warning{% else %}badge-soft-danger{% endif %} rounded-pill px-3">
+                            {{ r.attendance_percentage }}%
+                        </span>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="8" class="text-center py-4 text-muted">No students found.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        {% else %}
+        <table class="table table-modern mb-0">
+            <thead>
+                <tr>
+                    <th>Date</th>
+                    <th>Time</th>
+                    <th>Session</th>
+                    <th>Match Confidence</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in report_data.rows %}
+                <tr>
+                    <td>{{ r.date }}</td>
+                    <td>{{ r.time }}</td>
+                    <td><span class="badge badge-soft-blue rounded-pill">{{ r.session_id }}</span></td>
+                    <td>{{ (r.confidence ~ '%') if r.confidence is not none else 'N/A' }}</td>
+                    <td><span class="badge badge-soft-success rounded-pill px-3">{{ r.status }}</span></td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" class="text-center py-4 text-muted">No attendance records found for this student in the selected range.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% endif %}
+    </div>
+</div>
+{% else %}
+<div class="card-modern p-5 text-center text-muted">
+    <i class="bi bi-people fs-1 d-block mb-2 opacity-50"></i>
+    No registered students available for reporting yet. Register a student or load demo sample data on the Dashboard.
+</div>
+{% endif %}
+{% endblock %}

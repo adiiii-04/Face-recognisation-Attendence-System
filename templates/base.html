@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>{% block title %}FACEATTEND AI{% endblock %} | FACEATTEND AI</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/logo.svg') }}">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
+    {% block head_extra %}{% endblock %}
+</head>
+<body>
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+<div class="app-wrapper">
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar" id="appSidebar">
+        <div class="sidebar-brand">
+            <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="FACEATTEND AI Logo" width="42" height="42">
+            <div>
+                <div class="sidebar-brand-title">FACEATTEND AI</div>
+                <div class="sidebar-brand-sub">Biometric Attendance</div>
+            </div>
+        </div>
+
+        <nav class="sidebar-nav">
+            <div class="sidebar-section-label">Core Operations</div>
+            <a href="{{ url_for('dashboard') }}" class="sidebar-link {% if active_page == 'dashboard' %}active{% endif %}">
+                <i class="bi bi-speedometer2"></i>
+                <span>Dashboard</span>
+            </a>
+            <a href="{{ url_for('mark_attendance_page') }}" class="sidebar-link {% if active_page == 'mark_attendance' %}active{% endif %}">
+                <i class="bi bi-camera-video-fill"></i>
+                <span>Mark Attendance</span>
+            </a>
+            <a href="{{ url_for('register_student_page') }}" class="sidebar-link {% if active_page == 'register_student' %}active{% endif %}">
+                <i class="bi bi-person-plus-fill"></i>
+                <span>Register Student</span>
+            </a>
+
+            <div class="sidebar-section-label mt-3">Management & Analytics</div>
+            <a href="{{ url_for('students_page') }}" class="sidebar-link {% if active_page == 'students' %}active{% endif %}">
+                <i class="bi bi-people-fill"></i>
+                <span>Students</span>
+            </a>
+            <a href="{{ url_for('attendance_records_page') }}" class="sidebar-link {% if active_page == 'attendance' %}active{% endif %}">
+                <i class="bi bi-calendar2-check-fill"></i>
+                <span>Attendance Records</span>
+            </a>
+            <a href="{{ url_for('reports_page') }}" class="sidebar-link {% if active_page == 'reports' %}active{% endif %}">
+                <i class="bi bi-file-earmark-bar-graph-fill"></i>
+                <span>Reports & Export</span>
+            </a>
+        </nav>
+
+        <div class="sidebar-footer">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <div class="d-flex align-items-center gap-2">
+                    <div class="rounded-circle bg-primary bg-opacity-25 text-info d-flex align-items-center justify-content-center" style="width:34px;height:34px;">
+                        <i class="bi bi-shield-lock-fill"></i>
+                    </div>
+                    <div class="small">
+                        <div class="fw-semibold text-white">{{ current_admin }}</div>
+                        <div class="text-info" style="font-size:0.72rem;">Administrator</div>
+                    </div>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-light border-0" data-bs-toggle="modal" data-bs-target="#changePasswordModal" title="Change Admin Password">
+                    <i class="bi bi-key-fill"></i>
+                </button>
+            </div>
+            <form method="POST" action="{{ url_for('logout') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm btn-outline-light w-100 d-flex align-items-center justify-content-center gap-2">
+                    <i class="bi bi-box-arrow-right"></i>
+                    <span>Sign Out</span>
+                </button>
+            </form>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="main-content">
+        <header class="topbar">
+            <div class="d-flex align-items-center gap-3">
+                <button type="button" class="btn btn-outline-secondary d-lg-none" id="sidebarToggleBtn" aria-label="Toggle Menu">
+                    <i class="bi bi-list fs-5"></i>
+                </button>
+                <div>
+                    <h5 class="mb-0 fw-bold text-dark">{% block page_heading %}Dashboard{% endblock %}</h5>
+                    <small class="text-muted d-none d-sm-inline">{% block page_subheading %}AI-Based Face Recognition Attendance Management System{% endblock %}</small>
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-3">
+                {% if demo_active %}
+                <span class="badge badge-soft-warning rounded-pill px-3 py-2">
+                    <i class="bi bi-database-fill-gear me-1"></i> Demo Data Active
+                </span>
+                {% endif %}
+                <div class="small text-muted fw-medium d-none md:block d-md-flex align-items-center gap-2">
+                    <i class="bi bi-clock text-primary"></i>
+                    <span id="liveHeaderClock"></span>
+                </div>
+            </div>
+        </header>
+
+        <main class="page-body">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    <div class="mb-3">
+                        {% for category, message in messages %}
+                            <div class="alert alert-{{ category }} alert-dismissible fade show shadow-sm border-0 rounded-3" role="alert">
+                                {{ message }}
+                                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            {% endwith %}
+
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+</div>
+
+<!-- Toast Notification Stack -->
+<div class="toast-stack" id="toastStack"></div>
+
+<!-- Change Admin Password Modal -->
+<div class="modal fade" id="changePasswordModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <form method="POST" action="{{ url_for('change_password') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-key-fill text-primary me-2"></i>Change Admin Password</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Current Password</label>
+                        <input type="password" name="current_password" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">New Password (min 8 chars)</label>
+                        <input type="password" name="new_password" class="form-control" minlength="8" required>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold">Confirm New Password</label>
+                        <input type="password" name="confirm_password" class="form-control" minlength="8" required>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-navy px-4">Update Password</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Shared Student Attendance History Modal -->
+<div class="modal fade" id="studentHistoryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header border-0 bg-light rounded-top-4">
+                <div>
+                    <h5 class="modal-title fw-bold" id="historyModalTitle">Student Attendance History</h5>
+                    <div class="small text-muted" id="historyModalMeta"></div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-modern mb-0">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Time</th>
+                                <th>Session</th>
+                                <th>Confidence</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="historyModalBody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

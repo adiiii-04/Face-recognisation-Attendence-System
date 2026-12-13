@@ -1,0 +1,422 @@
+{% extends "base.html" %}
+{% block title %}Register Student{% endblock %}
+{% block page_heading %}Student Biometric Registration{% endblock %}
+{% block page_subheading %}Register student profile and capture consent-based facial samples{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Student Form -->
+    <div class="col-lg-5">
+        <div class="card-modern p-4 h-100">
+            <h6 class="fw-bold mb-1"><i class="bi bi-person-vcard-fill text-primary me-2"></i>Student Information</h6>
+            <p class="text-muted small mb-3">All fields except Email ID are required before biometric capture.</p>
+
+            <form id="registerStudentForm" novalidate>
+                <div class="mb-3">
+                    <label for="stuName" class="form-label small fw-semibold">Student Name <span class="text-danger">*</span></label>
+                    <input type="text" id="stuName" class="form-control" placeholder="e.g., Aarav Sharma" required minlength="2" maxlength="80">
+                </div>
+
+                <div class="mb-3">
+                    <label for="stuEnrollment" class="form-label small fw-semibold">Enrollment Number <span class="text-danger">*</span></label>
+                    <input type="text" id="stuEnrollment" class="form-control text-uppercase" placeholder="e.g., CS2026001" required minlength="3" maxlength="32">
+                </div>
+
+                <div class="row g-2 mb-3">
+                    <div class="col-sm-6">
+                        <label for="stuBranch" class="form-label small fw-semibold">Branch <span class="text-danger">*</span></label>
+                        <select id="stuBranch" class="form-select" required>
+                            <option value="">Select Branch</option>
+                            {% for b in branch_options %}
+                            <option value="{{ b }}">{{ b }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-sm-3">
+                        <label for="stuSemester" class="form-label small fw-semibold">Semester <span class="text-danger">*</span></label>
+                        <select id="stuSemester" class="form-select" required>
+                            <option value="">Sem</option>
+                            {% for s in semester_options %}
+                            <option value="{{ s }}">{{ s }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-sm-3">
+                        <label for="stuSection" class="form-label small fw-semibold">Section <span class="text-danger">*</span></label>
+                        <select id="stuSection" class="form-select" required>
+                            <option value="">Sec</option>
+                            {% for sec in section_options %}
+                            <option value="{{ sec }}">{{ sec }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="stuEmail" class="form-label small fw-semibold">Email ID <span class="text-muted">(Optional)</span></label>
+                    <input type="email" id="stuEmail" class="form-control" placeholder="student@college.edu">
+                </div>
+
+                <!-- Explicit Biometric Consent -->
+                <div class="p-3 rounded-3 border bg-light mb-3">
+                    <div class="fw-semibold small text-dark mb-1">
+                        <i class="bi bi-shield-lock-fill text-primary me-1"></i> Biometric Data Consent &amp; Privacy
+                    </div>
+                    <p class="small text-muted mb-2">
+                        Captured face images are stored privately on the server (never publicly accessible) solely for automated attendance recognition and can be permanently deleted at any time.
+                    </p>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="consentCheckbox" required>
+                        <label class="form-check-label small fw-semibold text-dark" for="consentCheckbox">
+                            I confirm the student has given explicit consent to capture and store facial biometric samples.
+                        </label>
+                    </div>
+                </div>
+
+                <div id="regAlertContainer"></div>
+
+                <button type="submit" id="submitRegisterBtn" class="btn btn-navy btn-lg w-100 rounded-3" disabled>
+                    <i class="bi bi-check2-circle me-2"></i>Register Student &amp; Train Model
+                </button>
+                <div class="form-text text-center mt-2">
+                    Capture at least <strong>5 clear face samples</strong> (minimum 3) to enable registration.
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Webcam Capture Module -->
+    <div class="col-lg-7">
+        <div class="card-modern p-4 h-100">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div>
+                    <h6 class="fw-bold mb-0"><i class="bi bi-camera-fill text-primary me-2"></i>Live Face Capture</h6>
+                    <small class="text-muted">Position the student's face inside the frame in clear lighting</small>
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button" id="startRegCamBtn" class="btn btn-accent btn-sm px-3 rounded-3">
+                        <i class="bi bi-camera-video me-1"></i>Start Camera
+                    </button>
+                    <button type="button" id="stopRegCamBtn" class="btn btn-outline-secondary btn-sm px-3 rounded-3 d-none">
+                        <i class="bi bi-stop-circle me-1"></i>Stop
+                    </button>
+                </div>
+            </div>
+
+            <div id="regCameraError" class="alert alert-danger d-none rounded-3 small mb-3"></div>
+
+            <div class="camera-stage mb-3">
+                <video id="regVideo" autoplay playsinline muted></video>
+                <canvas id="regOverlayCanvas" class="overlay-canvas"></canvas>
+                <div class="face-guide-ring d-none" id="regGuideRing"></div>
+                <div class="camera-placeholder" id="regCamPlaceholder">
+                    <i class="bi bi-person-bounding-box fs-1 text-info mb-2"></i>
+                    <div class="fw-semibold text-white">Webcam is currently off</div>
+                    <small class="text-light opacity-75 mt-1">Verify student consent, then click <strong>Start Camera</strong> to request webcam access.</small>
+                </div>
+            </div>
+
+            <!-- Capture Controls & Progress -->
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div class="d-flex gap-2">
+                    <button type="button" id="autoCaptureBtn" class="btn btn-navy rounded-3" disabled>
+                        <i class="bi bi-record-circle me-1"></i>Auto Capture (8 Samples)
+                    </button>
+                    <button type="button" id="singleCaptureBtn" class="btn btn-outline-primary rounded-3" disabled>
+                        <i class="bi bi-camera me-1"></i>Capture 1
+                    </button>
+                    <button type="button" id="resetSamplesBtn" class="btn btn-outline-danger rounded-3" disabled>
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>Reset
+                    </button>
+                </div>
+                <span class="badge badge-soft-blue rounded-pill px-3 py-2" id="faceStatusBadge">
+                    Camera Idle
+                </span>
+            </div>
+
+            <div class="mb-2 d-flex justify-content-between small fw-semibold">
+                <span>Captured Valid Face Samples</span>
+                <span id="sampleCounterText" class="text-primary">0 / 8</span>
+            </div>
+            <div class="progress mb-3" style="height: 10px;">
+                <div id="sampleProgressBar" class="progress-bar bg-primary progress-bar-striped" style="width: 0%;"></div>
+            </div>
+
+            <div class="sample-thumb-strip" id="sampleThumbStrip"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+    const TARGET_SAMPLES = 8;
+    const MIN_SAMPLES = 3;
+
+    let stream = null;
+    let capturedFrames = [];
+    let isAutoCapturing = false;
+    let previewTimer = null;
+
+    const video = document.getElementById("regVideo");
+    const overlay = document.getElementById("regOverlayCanvas");
+    const placeholder = document.getElementById("regCamPlaceholder");
+    const guideRing = document.getElementById("regGuideRing");
+    const camErrBox = document.getElementById("regCameraError");
+    const statusBadge = document.getElementById("faceStatusBadge");
+
+    const startBtn = document.getElementById("startRegCamBtn");
+    const stopBtn = document.getElementById("stopRegCamBtn");
+    const autoBtn = document.getElementById("autoCaptureBtn");
+    const singleBtn = document.getElementById("singleCaptureBtn");
+    const resetBtn = document.getElementById("resetSamplesBtn");
+    const submitBtn = document.getElementById("submitRegisterBtn");
+    const consentCheckbox = document.getElementById("consentCheckbox");
+    const thumbStrip = document.getElementById("sampleThumbStrip");
+    const counterText = document.getElementById("sampleCounterText");
+    const progressBar = document.getElementById("sampleProgressBar");
+    const alertContainer = document.getElementById("regAlertContainer");
+
+    const captureCanvas = document.createElement("canvas");
+
+    function updateUIState() {
+        const count = capturedFrames.length;
+        counterText.textContent = `${count} / ${TARGET_SAMPLES}`;
+        const pct = Math.min(100, Math.round((count / TARGET_SAMPLES) * 100));
+        progressBar.style.width = `${pct}%`;
+        if (count >= TARGET_SAMPLES) {
+            progressBar.className = "progress-bar bg-success";
+        } else {
+            progressBar.className = "progress-bar bg-primary progress-bar-striped";
+        }
+        resetBtn.disabled = count === 0;
+        submitBtn.disabled = !(count >= MIN_SAMPLES && consentCheckbox.checked);
+    }
+
+    function grabFrameDataUrl() {
+        if (!video.videoWidth || !video.videoHeight) return null;
+        captureCanvas.width = video.videoWidth;
+        captureCanvas.height = video.videoHeight;
+        const ctx = captureCanvas.getContext("2d");
+        ctx.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
+        return captureCanvas.toDataURL("image/jpeg", 0.88);
+    }
+
+    function drawBoxes(boxes, valid) {
+        if (!video.videoWidth || !video.videoHeight) return;
+        overlay.width = video.videoWidth;
+        overlay.height = video.videoHeight;
+        const ctx = overlay.getContext("2d");
+        ctx.clearRect(0, 0, overlay.width, overlay.height);
+        boxes.forEach(([x, y, w, h]) => {
+            ctx.strokeStyle = valid ? "#22c55e" : "#f59e0b";
+            ctx.lineWidth = 3;
+            ctx.strokeRect(x, y, w, h);
+        });
+    }
+
+    async function validateAndCaptureOnce(silent = false) {
+        const dataUrl = grabFrameDataUrl();
+        if (!dataUrl) return false;
+        try {
+            const res = await FaceAttend.apiFetch("/api/detect_face", {
+                method: "POST",
+                body: { image: dataUrl },
+            });
+            drawBoxes(res.boxes || [], res.valid);
+            if (!res.valid) {
+                statusBadge.className = "badge badge-soft-warning rounded-pill px-3 py-2";
+                statusBadge.textContent = res.message;
+                if (!silent) FaceAttend.showToast(res.message, "warning");
+                return false;
+            }
+            statusBadge.className = "badge badge-soft-success rounded-pill px-3 py-2";
+            statusBadge.textContent = "Face Validated";
+            capturedFrames.push(dataUrl);
+
+            const img = document.createElement("img");
+            img.src = dataUrl;
+            img.className = "sample-thumb";
+            img.alt = `Sample ${capturedFrames.length}`;
+            thumbStrip.appendChild(img);
+            updateUIState();
+            return true;
+        } catch (err) {
+            statusBadge.className = "badge badge-soft-danger rounded-pill px-3 py-2";
+            statusBadge.textContent = err.message;
+            return false;
+        }
+    }
+
+    async function runPreviewDetection() {
+        if (!stream || isAutoCapturing) return;
+        const dataUrl = grabFrameDataUrl();
+        if (!dataUrl) return;
+        try {
+            const res = await FaceAttend.apiFetch("/api/detect_face", {
+                method: "POST",
+                body: { image: dataUrl },
+            });
+            drawBoxes(res.boxes || [], res.valid);
+            if (res.valid) {
+                statusBadge.className = "badge badge-soft-success rounded-pill px-3 py-2";
+                statusBadge.textContent = "Face Aligned & Ready";
+            } else {
+                statusBadge.className = "badge badge-soft-warning rounded-pill px-3 py-2";
+                statusBadge.textContent = res.message;
+            }
+        } catch (_) {}
+    }
+
+    startBtn.addEventListener("click", async () => {
+        if (!consentCheckbox.checked) {
+            FaceAttend.showToast("Please confirm explicit student biometric consent first.", "warning");
+            consentCheckbox.focus();
+            return;
+        }
+        camErrBox.classList.add("d-none");
+        try {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                throw new Error("Browser webcam API unavailable. Use localhost or HTTPS.");
+            }
+            stream = await navigator.mediaDevices.getUserMedia({
+                video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+                audio: false,
+            });
+            video.srcObject = stream;
+            await video.play();
+            placeholder.classList.add("d-none");
+            guideRing.classList.remove("d-none");
+            startBtn.classList.add("d-none");
+            stopBtn.classList.remove("d-none");
+            autoBtn.disabled = false;
+            singleBtn.disabled = false;
+            statusBadge.textContent = "Camera Active";
+
+            previewTimer = setInterval(runPreviewDetection, 900);
+        } catch (err) {
+            camErrBox.textContent = FaceAttend.describeCameraError(err);
+            camErrBox.classList.remove("d-none");
+        }
+    });
+
+    function stopCamera() {
+        isAutoCapturing = false;
+        if (previewTimer) {
+            clearInterval(previewTimer);
+            previewTimer = null;
+        }
+        if (stream) {
+            stream.getTracks().forEach((t) => t.stop());
+            stream = null;
+        }
+        video.srcObject = null;
+        placeholder.classList.remove("d-none");
+        guideRing.classList.add("d-none");
+        stopBtn.classList.add("d-none");
+        startBtn.classList.remove("d-none");
+        autoBtn.disabled = true;
+        singleBtn.disabled = true;
+        const ctx = overlay.getContext("2d");
+        ctx.clearRect(0, 0, overlay.width, overlay.height);
+        statusBadge.className = "badge badge-soft-blue rounded-pill px-3 py-2";
+        statusBadge.textContent = "Camera Idle";
+    }
+
+    stopBtn.addEventListener("click", stopCamera);
+
+    singleBtn.addEventListener("click", async () => {
+        if (capturedFrames.length >= 15) {
+            FaceAttend.showToast("Maximum 15 samples reached.", "info");
+            return;
+        }
+        singleBtn.disabled = true;
+        await validateAndCaptureOnce(false);
+        if (stream) singleBtn.disabled = false;
+    });
+
+    autoBtn.addEventListener("click", async () => {
+        if (!stream || isAutoCapturing) return;
+        isAutoCapturing = true;
+        autoBtn.disabled = true;
+        singleBtn.disabled = true;
+
+        let attempts = 0;
+        while (isAutoCapturing && capturedFrames.length < TARGET_SAMPLES && attempts < 22) {
+            attempts++;
+            await validateAndCaptureOnce(true);
+            await new Promise((r) => setTimeout(r, 380));
+        }
+
+        isAutoCapturing = false;
+        if (stream) {
+            autoBtn.disabled = false;
+            singleBtn.disabled = false;
+        }
+        if (capturedFrames.length >= MIN_SAMPLES) {
+            FaceAttend.showToast(`Captured ${capturedFrames.length} validated face samples.`, "success");
+        } else {
+            FaceAttend.showToast("Could not capture enough valid face frames. Check lighting and retry.", "warning");
+        }
+    });
+
+    resetBtn.addEventListener("click", () => {
+        capturedFrames = [];
+        thumbStrip.innerHTML = "";
+        updateUIState();
+    });
+
+    consentCheckbox.addEventListener("change", updateUIState);
+
+    document.getElementById("registerStudentForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        alertContainer.innerHTML = "";
+
+        const payload = {
+            name: document.getElementById("stuName").value.trim(),
+            enrollment_number: document.getElementById("stuEnrollment").value.trim(),
+            branch: document.getElementById("stuBranch").value,
+            semester: document.getElementById("stuSemester").value,
+            section: document.getElementById("stuSection").value,
+            email: document.getElementById("stuEmail").value.trim(),
+            consent: consentCheckbox.checked,
+            frames: capturedFrames,
+        };
+
+        submitBtn.disabled = true;
+        const origHtml = submitBtn.innerHTML;
+        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Training LBPH Model...';
+
+        try {
+            const res = await FaceAttend.apiFetch("/api/register_student", {
+                method: "POST",
+                body: payload,
+            });
+            const alertDiv = document.createElement("div");
+            alertDiv.className = "alert alert-success rounded-3 small fw-semibold";
+            alertDiv.textContent = `${res.message} (${res.sample_count} samples saved; ${res.trained_students} students in model.)`;
+            alertContainer.appendChild(alertDiv);
+            FaceAttend.showToast(res.message, "success");
+
+            e.target.reset();
+            capturedFrames = [];
+            thumbStrip.innerHTML = "";
+            stopCamera();
+            updateUIState();
+        } catch (err) {
+            const alertDiv = document.createElement("div");
+            alertDiv.className = "alert alert-danger rounded-3 small";
+            alertDiv.textContent = err.message;
+            alertContainer.appendChild(alertDiv);
+            FaceAttend.showToast(err.message, "danger");
+            updateUIState();
+        } finally {
+            submitBtn.innerHTML = origHtml;
+        }
+    });
+
+    window.addEventListener("beforeunload", stopCamera);
+})();
+</script>
+{% endblock %}

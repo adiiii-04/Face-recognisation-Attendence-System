@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Sensitive Biometric Data & Models (NEVER commit to version control)
+dataset/
+trained_model/
+database/
+*.db
+*.sqlite
+*.sqlite3
+*.yml
+*.yaml
+
+# Environment & IDE
+.env
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

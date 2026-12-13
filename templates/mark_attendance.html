@@ -1,0 +1,415 @@
+{% extends "base.html" %}
+{% block title %}Mark Attendance{% endblock %}
+{% block page_heading %}Mark Attendance (Live AI Recognition){% endblock %}
+{% block page_subheading %}Real-time OpenCV Haar Cascade &amp; LBPH face verification for {{ today_date }}{% endblock %}
+
+{% block content %}
+<!-- Session & Threshold Controls -->
+<div class="card-modern p-3 mb-4">
+    <div class="row g-3 align-items-center">
+        <div class="col-md-3">
+            <label for="sessionSelect" class="form-label small fw-semibold mb-1">Active Session</label>
+            <select id="sessionSelect" class="form-select form-select-sm">
+                {% for sess in session_options %}
+                <option value="{{ sess }}" {% if settings.get('default_session') == sess %}selected{% endif %}>{{ sess }} Session</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label for="thresholdRange" class="form-label small fw-semibold mb-1">
+                LBPH Distance Threshold: <span id="thresholdValLabel" class="text-primary">{{ settings.get('confidence_threshold', '65.0') }}</span>
+                <small class="text-muted">(Lower = stricter)</small>
+            </label>
+            <input type="range" class="form-range" id="thresholdRange" min="35" max="95" step="1" value="{{ settings.get('confidence_threshold', '65') | float | int }}">
+        </div>
+        <div class="col-md-2">
+            <label for="cooldownInput" class="form-label small fw-semibold mb-1">Cooldown (sec)</label>
+            <input type="number" id="cooldownInput" class="form-control form-control-sm" min="2" max="60" value="{{ settings.get('cooldown_seconds', '10') }}">
+        </div>
+        <div class="col-md-3 d-flex justify-content-md-end gap-2 pt-md-3">
+            <button type="button" id="saveSettingsBtn" class="btn btn-sm btn-outline-primary rounded-3">
+                <i class="bi bi-sliders me-1"></i>Save Config
+            </button>
+            <button type="button" id="startAttCamBtn" class="btn btn-sm btn-accent px-3 rounded-3">
+                <i class="bi bi-play-circle-fill me-1"></i>Start Camera
+            </button>
+            <button type="button" id="stopAttCamBtn" class="btn btn-sm btn-danger px-3 rounded-3 d-none">
+                <i class="bi bi-stop-circle-fill me-1"></i>Stop
+            </button>
+        </div>
+    </div>
+</div>
+
+<div id="attCameraError" class="alert alert-danger d-none rounded-3 mb-4"></div>
+
+<div class="row g-4 mb-4">
+    <!-- Live Webcam Stage -->
+    <div class="col-lg-7">
+        <div class="card-modern p-3 h-100">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <div class="d-flex align-items-center gap-2">
+                    <span id="camLiveDot" class="pulse-dot d-none"></span>
+                    <span class="fw-bold small text-uppercase text-muted" id="camStateText">Camera Standby</span>
+                </div>
+                <span class="badge badge-soft-blue rounded-pill px-3 py-1">Haar + LBPH Live Feed</span>
+            </div>
+
+            <div class="camera-stage">
+                <video id="attVideo" autoplay playsinline muted></video>
+                <canvas id="attOverlayCanvas" class="overlay-canvas"></canvas>
+                <div class="camera-placeholder" id="attCamPlaceholder">
+                    <i class="bi bi-camera-video-off fs-1 text-info mb-2"></i>
+                    <div class="fw-semibold text-white">Webcam Access Required</div>
+                    <small class="text-light opacity-75 mt-1">Click <strong>Start Camera</strong> to grant permission and begin automated face recognition.</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Recognition Status Panel -->
+    <div class="col-lg-5">
+        <div class="card-modern p-4 h-100 d-flex flex-column justify-content-between">
+            <div>
+                <h6 class="fw-bold mb-3"><i class="bi bi-person-badge-fill text-primary me-2"></i>Live Recognition Result</h6>
+
+                <!-- Status Banner -->
+                <div id="recognitionBanner" class="alert alert-secondary rounded-3 fw-semibold mb-4" role="alert">
+                    <i class="bi bi-hourglass-split me-2"></i>Waiting for webcam to start...
+                </div>
+
+                <div class="list-group list-group-flush border rounded-3 overflow-hidden">
+                    <div class="list-group-item d-flex justify-content-between py-3">
+                        <span class="text-muted small fw-semibold">Student Name</span>
+                        <span class="fw-bold text-dark" id="resStudentName">—</span>
+                    </div>
+                    <div class="list-group-item d-flex justify-content-between py-3">
+                        <span class="text-muted small fw-semibold">Enrollment Number</span>
+                        <code class="fw-bold fs-6" id="resEnrollment">—</code>
+                    </div>
+                    <div class="list-group-item d-flex justify-content-between py-3">
+                        <span class="text-muted small fw-semibold">Branch / Sem</span>
+                        <span class="fw-medium" id="resBranchSem">—</span>
+                    </div>
+                    <div class="list-group-item d-flex justify-content-between py-3">
+                        <span class="text-muted small fw-semibold">Recognition Status</span>
+                        <span id="resRecStatus" class="badge badge-soft-blue rounded-pill px-3">Waiting</span>
+                    </div>
+                    <div class="list-group-item d-flex justify-content-between py-3">
+                        <span class="text-muted small fw-semibold">Attendance Status</span>
+                        <span id="resAttStatus" class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill px-3">Not Marked</span>
+                    </div>
+                    <div class="list-group-item d-flex justify-content-between py-3">
+                        <span class="text-muted small fw-semibold">Match Confidence</span>
+                        <span class="fw-semibold text-primary" id="resMatchScore">—</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-3 pt-2 border-top small text-muted d-flex justify-content-between">
+                <span><i class="bi bi-shield-check text-success me-1"></i>Duplicate protection active</span>
+                <span><i class="bi bi-clock-history text-primary me-1"></i>Auto cooldown enabled</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Today's Marked Attendance Table -->
+<div class="card-modern overflow-hidden">
+    <div class="p-4 pb-3 d-flex align-items-center justify-content-between">
+        <div>
+            <h6 class="fw-bold mb-0">Today's Marked Attendance ({{ today_date }})</h6>
+            <small class="text-muted">Updates automatically when students are recognized</small>
+        </div>
+        <a href="{{ url_for('attendance_records_page') }}" class="btn btn-sm btn-outline-primary rounded-3">Full Attendance Log</a>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-modern mb-0">
+            <thead>
+                <tr>
+                    <th>Student Name</th>
+                    <th>Enrollment No.</th>
+                    <th>Branch</th>
+                    <th>Time</th>
+                    <th>Session</th>
+                    <th>Match Score</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody id="todayLiveTableBody">
+                {% if today_records %}
+                    {% for r in today_records %}
+                    <tr>
+                        <td class="fw-semibold">{{ r.name }}</td>
+                        <td><code>{{ r.enrollment_number }}</code></td>
+                        <td>{{ r.branch }}</td>
+                        <td>{{ r.time }}</td>
+                        <td><span class="badge badge-soft-blue rounded-pill">{{ r.session_id }}</span></td>
+                        <td>{{ (r.confidence ~ '%') if r.confidence is not none else 'N/A' }}</td>
+                        <td><span class="badge badge-soft-success rounded-pill px-3">{{ r.status }}</span></td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr id="emptyTodayRow">
+                        <td colspan="7" class="text-center py-4 text-muted">No attendance marked yet today.</td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+    let stream = null;
+    let scanTimer = null;
+    let isProcessing = false;
+    const recentClientCooldown = new Map();
+
+    const video = document.getElementById("attVideo");
+    const overlay = document.getElementById("attOverlayCanvas");
+    const placeholder = document.getElementById("attCamPlaceholder");
+    const camErrBox = document.getElementById("attCameraError");
+    const liveDot = document.getElementById("camLiveDot");
+    const camStateText = document.getElementById("camStateText");
+
+    const startBtn = document.getElementById("startAttCamBtn");
+    const stopBtn = document.getElementById("stopAttCamBtn");
+    const sessionSelect = document.getElementById("sessionSelect");
+    const thresholdRange = document.getElementById("thresholdRange");
+    const thresholdLabel = document.getElementById("thresholdValLabel");
+    const cooldownInput = document.getElementById("cooldownInput");
+    const saveSettingsBtn = document.getElementById("saveSettingsBtn");
+
+    const banner = document.getElementById("recognitionBanner");
+    const resName = document.getElementById("resStudentName");
+    const resEnroll = document.getElementById("resEnrollment");
+    const resBranchSem = document.getElementById("resBranchSem");
+    const resRecStatus = document.getElementById("resRecStatus");
+    const resAttStatus = document.getElementById("resAttStatus");
+    const resMatchScore = document.getElementById("resMatchScore");
+    const tableBody = document.getElementById("todayLiveTableBody");
+
+    const captureCanvas = document.createElement("canvas");
+
+    thresholdRange.addEventListener("input", () => {
+        thresholdLabel.textContent = Number(thresholdRange.value).toFixed(1);
+    });
+
+    saveSettingsBtn.addEventListener("click", async () => {
+        try {
+            const res = await FaceAttend.apiFetch("/api/settings", {
+                method: "POST",
+                body: {
+                    confidence_threshold: Number(thresholdRange.value),
+                    cooldown_seconds: Number(cooldownInput.value),
+                    default_session: sessionSelect.value,
+                },
+            });
+            FaceAttend.showToast("Recognition settings saved.", "success");
+        } catch (err) {
+            FaceAttend.showToast(err.message, "danger");
+        }
+    });
+
+    function drawFaceOverlay(faces) {
+        if (!video.videoWidth || !video.videoHeight) return;
+        overlay.width = video.videoWidth;
+        overlay.height = video.videoHeight;
+        const ctx = overlay.getContext("2d");
+        ctx.clearRect(0, 0, overlay.width, overlay.height);
+
+        faces.forEach((f) => {
+            const [x, y, w, h] = f.box;
+            const color = f.recognized ? "#22c55e" : "#ef4444";
+            const label = f.recognized
+                ? `${f.student.name} (${f.match_score}%)`
+                : "Unknown Face";
+
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 3;
+            ctx.strokeRect(x, y, w, h);
+
+            ctx.font = "600 14px Inter, Segoe UI, sans-serif";
+            const textW = ctx.measureText(label).width + 14;
+            ctx.fillStyle = color;
+            ctx.fillRect(x, Math.max(0, y - 26), textW, 24);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText(label, x + 7, Math.max(16, y - 9));
+        });
+    }
+
+    function prependAttendanceRow(student, record, matchScore) {
+        const emptyRow = document.getElementById("emptyTodayRow");
+        if (emptyRow) emptyRow.remove();
+
+        const tr = document.createElement("tr");
+        tr.className = "table-success";
+
+        const tdName = document.createElement("td");
+        tdName.className = "fw-semibold";
+        tdName.textContent = student.name;
+
+        const tdEnroll = document.createElement("td");
+        const code = document.createElement("code");
+        code.textContent = student.enrollment_number;
+        tdEnroll.appendChild(code);
+
+        const tdBranch = document.createElement("td");
+        tdBranch.textContent = student.branch;
+
+        const tdTime = document.createElement("td");
+        tdTime.textContent = record.time;
+
+        const tdSess = document.createElement("td");
+        const sessBadge = document.createElement("span");
+        sessBadge.className = "badge badge-soft-blue rounded-pill";
+        sessBadge.textContent = record.session_id;
+        tdSess.appendChild(sessBadge);
+
+        const tdScore = document.createElement("td");
+        tdScore.textContent = matchScore !== undefined ? `${matchScore}%` : "N/A";
+
+        const tdStat = document.createElement("td");
+        const statBadge = document.createElement("span");
+        statBadge.className = "badge badge-soft-success rounded-pill px-3";
+        statBadge.textContent = record.status;
+        tdStat.appendChild(statBadge);
+
+        tr.append(tdName, tdEnroll, tdBranch, tdTime, tdSess, tdScore, tdStat);
+        tableBody.prepend(tr);
+        setTimeout(() => tr.classList.remove("table-success"), 2500);
+    }
+
+    function updateRecognitionPanel(res) {
+        if (!res.face_detected) {
+            banner.className = "alert alert-secondary rounded-3 fw-semibold mb-4";
+            banner.textContent = "Scanning camera feed... Position face clearly inside frame.";
+            return;
+        }
+
+        if (!res.recognized) {
+            banner.className = "alert alert-danger rounded-3 fw-semibold mb-4";
+            banner.textContent = "Student Not Recognized. Please Register First.";
+            resName.textContent = "Unknown Individual";
+            resEnroll.textContent = "Unregistered";
+            resBranchSem.textContent = "—";
+            resRecStatus.className = "badge badge-soft-danger rounded-pill px-3";
+            resRecStatus.textContent = "Not Recognized";
+            resAttStatus.className = "badge badge-soft-danger rounded-pill px-3";
+            resAttStatus.textContent = "Not Marked";
+            resMatchScore.textContent = res.faces[0]?.distance ? `Dist ${res.faces[0].distance}` : "—";
+            return;
+        }
+
+        const stu = res.student;
+        resName.textContent = stu.name;
+        resEnroll.textContent = stu.enrollment_number;
+        resBranchSem.textContent = `${stu.branch} (Sem ${stu.semester}-${stu.section})`;
+        resRecStatus.className = "badge badge-soft-success rounded-pill px-3";
+        resRecStatus.textContent = "Recognized";
+        resAttStatus.className = "badge badge-soft-success rounded-pill px-3";
+        resAttStatus.textContent = "Present";
+        resMatchScore.textContent = `${res.match_score}% (Dist: ${res.distance})`;
+
+        const cooldownMs = Math.max(2000, Number(cooldownInput.value || 10) * 1000);
+        const key = `${stu.id}:${sessionSelect.value}`;
+        const lastToastAt = recentClientCooldown.get(key) || 0;
+        const now = Date.now();
+
+        if (res.marked) {
+            banner.className = "alert alert-success rounded-3 fw-semibold mb-4";
+            banner.textContent = "Attendance Marked Successfully!";
+            FaceAttend.showToast(`Attendance Marked Successfully! (${stu.name})`, "success");
+            recentClientCooldown.set(key, now);
+            if (res.record) prependAttendanceRow(stu, res.record, res.match_score);
+        } else {
+            banner.className = "alert alert-info rounded-3 fw-semibold mb-4";
+            banner.textContent = res.message;
+            if (now - lastToastAt > cooldownMs) {
+                FaceAttend.showToast(res.message, "info");
+                recentClientCooldown.set(key, now);
+            }
+        }
+    }
+
+    async function processFrame() {
+        if (!stream || isProcessing || !video.videoWidth) return;
+        isProcessing = true;
+        try {
+            captureCanvas.width = video.videoWidth;
+            captureCanvas.height = video.videoHeight;
+            captureCanvas.getContext("2d").drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
+            const dataUrl = captureCanvas.toDataURL("image/jpeg", 0.85);
+
+            const res = await FaceAttend.apiFetch("/api/recognize_attendance", {
+                method: "POST",
+                body: {
+                    image: dataUrl,
+                    session_id: sessionSelect.value,
+                    confidence_threshold: Number(thresholdRange.value),
+                },
+            });
+            drawFaceOverlay(res.faces || []);
+            updateRecognitionPanel(res);
+        } catch (err) {
+            banner.className = "alert alert-warning rounded-3 fw-semibold mb-4";
+            banner.textContent = err.message;
+        } finally {
+            isProcessing = false;
+        }
+    }
+
+    startBtn.addEventListener("click", async () => {
+        camErrBox.classList.add("d-none");
+        try {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                throw new Error("Browser webcam API unavailable. Use localhost or HTTPS.");
+            }
+            stream = await navigator.mediaDevices.getUserMedia({
+                video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+                audio: false,
+            });
+            video.srcObject = stream;
+            await video.play();
+
+            placeholder.classList.add("d-none");
+            startBtn.classList.add("d-none");
+            stopBtn.classList.remove("d-none");
+            liveDot.classList.remove("d-none");
+            camStateText.textContent = "Live Recognition Active";
+            banner.className = "alert alert-primary rounded-3 fw-semibold mb-4";
+            banner.textContent = "Camera active. Scanning for registered student faces...";
+
+            scanTimer = setInterval(processFrame, 1000);
+        } catch (err) {
+            camErrBox.textContent = FaceAttend.describeCameraError(err);
+            camErrBox.classList.remove("d-none");
+        }
+    });
+
+    function stopCamera() {
+        if (scanTimer) {
+            clearInterval(scanTimer);
+            scanTimer = null;
+        }
+        if (stream) {
+            stream.getTracks().forEach((t) => t.stop());
+            stream = null;
+        }
+        video.srcObject = null;
+        placeholder.classList.remove("d-none");
+        stopBtn.classList.add("d-none");
+        startBtn.classList.remove("d-none");
+        liveDot.classList.add("d-none");
+        camStateText.textContent = "Camera Standby";
+        const ctx = overlay.getContext("2d");
+        ctx.clearRect(0, 0, overlay.width, overlay.height);
+    }
+
+    stopBtn.addEventListener("click", stopCamera);
+    window.addEventListener("beforeunload", stopCamera);
+})();
+</script>
+{% endblock %}

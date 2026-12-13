@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#0f2547"/>
+  <!-- Corner scan brackets -->
+  <path d="M14 22V16C14 14.8954 14.8954 14 16 14H22" stroke="#60a5fa" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M42 14H48C49.1046 14 50 14.8954 50 16V22" stroke="#60a5fa" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M50 42V48C50 49.1046 49.1046 50 48 50H42" stroke="#60a5fa" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M22 50H16C14.8954 50 14 49.1046 14 48V42" stroke="#60a5fa" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- Face silhouette -->
+  <circle cx="32" cy="27" r="7.5" stroke="#ffffff" stroke-width="2.5"/>
+  <path d="M21.5 43.5C23.5 38.5 27.3 36.5 32 36.5C36.7 36.5 40.5 38.5 42.5 43.5" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>
+  <!-- Scan beam -->
+  <line x1="17" y1="32" x2="47" y2="32" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="3 3"/>
+</svg>
