@@ -13,7 +13,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from database import get_connection, get_student_by_id
+from database import get_connection, get_student_by_id, get_writable_base_dir
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_DATASET_DIR = os.path.join(BASE_DIR, "dataset")
@@ -36,14 +36,24 @@ if _face_cascade.empty():
 
 def get_dataset_dir() -> str:
     """Return private biometric dataset root directory."""
-    path = os.environ.get("FACEATTEND_DATASET_DIR", DEFAULT_DATASET_DIR)
+    override = os.environ.get("FACEATTEND_DATASET_DIR")
+    if override:
+        path = override
+    else:
+        runtime_base = get_writable_base_dir()
+        path = os.path.join(runtime_base, "dataset") if runtime_base != BASE_DIR else DEFAULT_DATASET_DIR
     os.makedirs(path, exist_ok=True)
     return path
 
 
 def get_model_path() -> str:
     """Return trained LBPH model file path."""
-    model_dir = os.environ.get("FACEATTEND_MODEL_DIR", DEFAULT_MODEL_DIR)
+    override = os.environ.get("FACEATTEND_MODEL_DIR")
+    if override:
+        model_dir = override
+    else:
+        runtime_base = get_writable_base_dir()
+        model_dir = os.path.join(runtime_base, "trained_model") if runtime_base != BASE_DIR else DEFAULT_MODEL_DIR
     os.makedirs(model_dir, exist_ok=True)
     return os.path.join(model_dir, "lbph_model.yml")
 

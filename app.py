@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import secrets
@@ -71,6 +72,14 @@ def _load_or_create_secret_key() -> str:
     env_key = os.environ.get("FACEATTEND_SECRET_KEY")
     if env_key:
         return env_key
+    if os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"):
+        seed = (
+            os.environ.get("VERCEL_PROJECT_PRODUCTION_URL")
+            or os.environ.get("VERCEL_URL")
+            or os.environ.get("VERCEL_GIT_COMMIT_SHA")
+            or "faceattend-vercel-session-key"
+        )
+        return hashlib.sha256(f"faceattend:{seed}".encode("utf-8")).hexdigest()
     db_dir = os.path.dirname(get_db_path())
     os.makedirs(db_dir, exist_ok=True)
     key_file = os.path.join(db_dir, ".secret_key")
@@ -87,7 +96,11 @@ def _load_or_create_secret_key() -> str:
 
 def create_app() -> Flask:
     """Create and configure the Flask application."""
-    app = Flask(__name__)
+    app = Flask(
+        __name__,
+        template_folder=os.path.join(BASE_DIR, "templates"),
+        static_folder=os.path.join(BASE_DIR, "static"),
+    )
     app.secret_key = _load_or_create_secret_key()
     app.config.update(
         SESSION_COOKIE_HTTPONLY=True,

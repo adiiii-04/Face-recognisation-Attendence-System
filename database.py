@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import tempfile
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Any, Generator
@@ -15,9 +16,22 @@ DATABASE_DIR = os.path.join(BASE_DIR, "database")
 DB_PATH = os.path.join(DATABASE_DIR, "face_attendance.db")
 
 
+def get_writable_base_dir() -> str:
+    """Return a writable directory for runtime data (uses /tmp on read-only serverless hosts)."""
+    if os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV") or not os.access(BASE_DIR, os.W_OK):
+        return os.path.join(tempfile.gettempdir(), "face_attendance")
+    return BASE_DIR
+
+
 def get_db_path() -> str:
     """Return the active SQLite database file path (respecting env override for testing)."""
-    return os.environ.get("FACEATTEND_DB_PATH", DB_PATH)
+    override = os.environ.get("FACEATTEND_DB_PATH")
+    if override:
+        return override
+    runtime_base = get_writable_base_dir()
+    if runtime_base != BASE_DIR:
+        return os.path.join(runtime_base, "database", "face_attendance.db")
+    return DB_PATH
 
 
 @contextmanager

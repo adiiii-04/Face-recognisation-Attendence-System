@@ -1,0 +1,8 @@
+database/
+dataset/
+trained_model/
+__pycache__/
+*.pyc
+.venv/
+venv/
+env/
